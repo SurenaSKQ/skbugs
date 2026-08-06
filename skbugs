@@ -39,14 +39,14 @@ SCHEMA is a TOML file that describes the tracker:
 
 Items are called "items" and tracked by a sequential number.
 The tracker file is plain TOML and can also be edited by hand.
-Requires Python 3.11+ (stdlib tomllib only, no dependencies).
+Requires Python 3.11+ and the tomlkit package (pip install tomlkit).
 """
 
 import os
-import re
 import sys
-import tomllib
+import tomlkit
 from datetime import datetime, timezone
+from tomlkit.items import AoT, Whitespace
 
 BUILTIN_KEYS = ("id", "title", "status", "created", "description", "tags", "events")
 
@@ -64,92 +64,138 @@ def who():
     return os.environ.get("SKBUGS_USER") or os.environ.get("USER") or ""
 
 
-# --- minimal TOML writer (the data file has a fixed, simple shape) ---------
+# --- tomlkit-backed reading and writing ------------------------------------
 
-def tstr(s):
-    out = ['"']
-    for ch in str(s):
-        if ch == '"':
-            out.append('\\"')
-        elif ch == "\\":
-            out.append("\\\\")
-        elif ch == "\n":
-            out.append("\\n")
-        elif ch == "\r":
-            out.append("\\r")
-        elif ch == "\t":
-            out.append("\\t")
-        elif ord(ch) < 0x20:
-            out.append("\\u%04x" % ord(ch))
-        else:
-            out.append(ch)
-    out.append('"')
-    return "".join(out)
+def load_doc(path):
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path) as f:
+            return tomlkit.load(f)
+    except tomlkit.exceptions.ParseError as e:
+        die(f"{path}: bad TOML ({e})")
 
 
-def tkey(k):
-    return k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else tstr(k)
+def fresh_doc():
+    doc = tomlkit.document()
+    doc.add(tomlkit.comment("skbugs tracker file. Hand edits, comments, and"))
+    doc.add(tomlkit.comment("formatting are preserved; skbugs only rewrites"))
+    doc.add(tomlkit.comment("the parts it changes."))
+    return doc
 
 
-def tarr(vals):
-    return "[" + ", ".join(tstr(v) for v in vals) + "]"
-
-
-def write_items(path, items):
-    lines = [
-        "# skbugs tracker file. Hand edits are preserved, but skbugs may",
-        "# rewrite this file at any time. Editing by hand is fine.",
-    ]
-    for it in items:
-        lines.append("")
-        lines.append("[[items]]")
-        lines.append(f"id = {it['id']}")
-        lines.append(f"title = {tstr(it['title'])}")
-        lines.append(f"status = {tstr(it['status'])}")
-        lines.append(f"created = {tstr(it['created'])}")
-        if it.get("description"):
-            lines.append(f"description = {tstr(it['description'])}")
-        if it.get("tags"):
-            lines.append(f"tags = {tarr(it['tags'])}")
-        for k, v in it.items():
-            if k in BUILTIN_KEYS or not isinstance(v, str):
-                continue
-            lines.append(f"{tkey(k)} = {tstr(v)}")
-        for ev in it.get("events", []):
-            lines.append("")
-            lines.append("[[items.events]]")
-            lines.append(f"at = {tstr(ev['at'])}")
-            if ev.get("who"):
-                lines.append(f"who = {tstr(ev['who'])}")
-            if ev.get("status"):
-                lines.append(f"status = {tstr(ev['status'])}")
-            if ev.get("tags"):
-                lines.append(f"tags = {tarr(ev['tags'])}")
-            lines.append(f"text = {tstr(ev.get('text', ''))}")
+def save_doc(path, doc):
     with open(path, "w") as f:
-        f.write("\n".join(lines) + "\n")
+        f.write(tomlkit.dumps(doc))
 
 
-# --- loading ---------------------------------------------------------------
+def seal(t):
+    # End a freshly built table with a newline so the next [[section]] gets
+    # its usual blank line, matching the classic file layout.
+    last = t.value.last_item()
+    if last is not None:
+        last.trivia.trail = "\n"
+
+
+def build_event(ev):
+    e = tomlkit.table()
+    e["at"] = ev["at"]
+    if ev.get("who"):
+        e["who"] = ev["who"]
+    if ev.get("status"):
+        e["status"] = ev["status"]
+    if ev.get("tags"):
+        e["tags"] = tomlkit.array()
+        for tag in ev["tags"]:
+            e["tags"].append(tag)
+    e["text"] = ev.get("text", "")
+    seal(e)
+    return e
+
+
+def build_item(it):
+    t = tomlkit.table()
+    t["id"] = it["id"]
+    t["title"] = it["title"]
+    t["status"] = it["status"]
+    t["created"] = it["created"]
+    if it.get("description"):
+        t["description"] = it["description"]
+    if it.get("tags"):
+        t["tags"] = tomlkit.array()
+        for tag in it["tags"]:
+            t["tags"].append(tag)
+    for k, v in it.items():
+        if k in BUILTIN_KEYS or not isinstance(v, str):
+            continue
+        t[k] = v
+    if it.get("events"):
+        t["events"] = tomlkit.aot()
+        for ev in it["events"]:
+            t["events"].append(build_event(ev))
+    seal(t)
+    return t
+
+
+def append_item(doc, t):
+    items = doc.get("items")
+    if not isinstance(items, AoT):
+        items = tomlkit.aot()
+        doc["items"] = items
+    t.trivia.indent = "\n"
+    items.append(t)
+
+
+def take_end_blank(container):
+    # Pop and return a trailing Whitespace from a tomlkit container body.
+    body = container._body
+    if body and body[-1][0] is None and isinstance(body[-1][1], Whitespace):
+        return body.pop()[1]
+    return None
+
+
+def append_event(it, ev):
+    events = it.get("events")
+    if not isinstance(events, AoT):
+        events = tomlkit.aot()
+        it["events"] = events
+    # tomlkit stores a section's trailing blank line as a Whitespace inside
+    # the innermost table that ends it. Move it to the end of the newly
+    # appended event, so it keeps separating sections after the next append.
+    blank = None
+    if len(events):
+        blank = take_end_blank(events[-1].value)
+    else:
+        body = it.value._body
+        if (
+            len(body) >= 2
+            and body[-1][0] is not None
+            and getattr(body[-1][0], "key", None) == "events"
+            and body[-2][0] is None
+            and isinstance(body[-2][1], Whitespace)
+        ):
+            blank = body.pop(-2)[1]
+    if blank is None:
+        blank = tomlkit.ws("\n")
+    ev.trivia.indent = "\n"
+    events.append(ev)
+    ev.value._body.append((None, blank))
+
 
 def load_items(path):
-    if not os.path.exists(path):
+    doc = load_doc(path)
+    if doc is None or "items" not in doc:
         return []
-    try:
-        with open(path, "rb") as f:
-            data = tomllib.load(f)
-    except tomllib.TOMLDecodeError as e:
-        die(f"{path}: bad TOML ({e})")
-    return data.get("items", [])
+    return doc["items"]
 
 
 def load_schema(path):
     if not os.path.exists(path):
         die(f"schema not found: {path}")
     try:
-        with open(path, "rb") as f:
-            s = tomllib.load(f)
-    except tomllib.TOMLDecodeError as e:
+        with open(path) as f:
+            s = tomlkit.load(f).unwrap()
+    except tomlkit.exceptions.ParseError as e:
         die(f"{path}: bad TOML ({e})")
     if not isinstance(s.get("file"), str) or not s["file"]:
         die(f"{path}: schema must set file = \"items.toml\"")
@@ -288,7 +334,11 @@ def cmd_new(schema, args):
     check_tags(schema, tags)
     fields = parse_fields(o["f"])
     check_fields(schema, fields)
-    items = load_items(tracker(schema))
+    path = tracker(schema)
+    doc = load_doc(path)
+    if doc is None:
+        doc = fresh_doc()
+    items = doc.get("items") or []
     it = {
         "id": max((i["id"] for i in items), default=0) + 1,
         "title": title,
@@ -301,8 +351,8 @@ def cmd_new(schema, args):
         it["description"] = o["d"]
     for k, v in fields.items():
         it[k] = v
-    items.append(it)
-    write_items(tracker(schema), items)
+    append_item(doc, build_item(it))
+    save_doc(path, doc)
     print(f"{schema['name']} {it['id']} ({it['status']}): {title}")
 
 
@@ -368,8 +418,10 @@ def cmd_update(schema, args):
     o = flags(args)
     if len(o["pos"]) != 2:
         die("usage: update ID TEXT [-t tag,tag] [-s STATUS] [-f field=value]")
-    items = load_items(tracker(schema))
-    it = find_item(items, o["pos"][0])
+    path = tracker(schema)
+    doc = load_doc(path)
+    items = doc.get("items") if doc is not None else None
+    it = find_item(items or [], o["pos"][0])
     ev = {"at": now(), "text": o["pos"][1]}
     if who():
         ev["who"] = who()
@@ -388,8 +440,8 @@ def cmd_update(schema, args):
         for k, v in fields.items():
             it[k] = v
         ev["text"] += " (" + ", ".join(f"{k}={v}" for k, v in fields.items()) + ")"
-    it.setdefault("events", []).append(ev)
-    write_items(tracker(schema), items)
+    append_event(it, build_event(ev))
+    save_doc(path, doc)
     print(f"{schema['name']} {it['id']}: updated ({it['status']})")
 
 
@@ -397,15 +449,17 @@ def set_status(schema, args, target):
     o = flags(args)
     if len(o["pos"]) not in (1, 2):
         die(f"usage: {target} ID [TEXT]")
-    items = load_items(tracker(schema))
-    it = find_item(items, o["pos"][0])
+    path = tracker(schema)
+    doc = load_doc(path)
+    items = doc.get("items") if doc is not None else None
+    it = find_item(items or [], o["pos"][0])
     text = o["pos"][1] if len(o["pos"]) == 2 else ""
     it["status"] = schema[target]
     ev = {"at": now(), "status": schema[target], "text": text}
     if who():
         ev["who"] = who()
-    it.setdefault("events", []).append(ev)
-    write_items(tracker(schema), items)
+    append_event(it, build_event(ev))
+    save_doc(path, doc)
     print(f"{schema['name']} {it['id']}: {schema[target]}")
 
 
@@ -421,10 +475,31 @@ def cmd_rm(schema, args):
     o = flags(args)
     if len(o["pos"]) != 1:
         die("usage: rm ID")
-    items = load_items(tracker(schema))
-    it = find_item(items, o["pos"][0])
+    path = tracker(schema)
+    doc = load_doc(path)
+    items = doc.get("items") if doc is not None else None
+    it = find_item(items or [], o["pos"][0])
     items.remove(it)
-    write_items(tracker(schema), items)
+    if len(items):
+        # Removing the last section can leave its separator blank behind as
+        # a trailing line at EOF; drop it so the file stays tidy.
+        last = items[-1]
+        take_end_blank(last.value)
+        evs = last.get("events")
+        if isinstance(evs, AoT) and len(evs):
+            take_end_blank(evs[-1].value)
+    else:
+        # The tracker is now empty: drop the blank line that separated the
+        # header from the (removed) items so a later `new` renders cleanly.
+        body = doc._body
+        for i in range(len(body) - 1):
+            k = body[i + 1][0]
+            if k is not None and getattr(k, "key", None) == "items":
+                k0, v0 = body[i]
+                if k0 is None and isinstance(v0, Whitespace):
+                    body.pop(i)
+                break
+    save_doc(path, doc)
     print(f"{schema['name']} {it['id']}: removed")
 
 

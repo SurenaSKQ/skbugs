@@ -5,8 +5,7 @@ My (surena karimpour ghannadi) preferred alternative to complex bug tracker soft
 A tiny, schema-driven item tracker for people who keep a TOML file in their
 repo to record bugs (and features, and chores). `skbugs` is the front end of
 that file: it adds tracking numbers, keeps an event chain per item, and marks
-items finished. Suckless by design: one script, stdlib only, nothing to
-install.
+items finished. One script; the only dependency is the `tomlkit` TOML library.
 
 Items are called items (duh), not bugs, so one tracker can hold bugs, features,
 and minor nits side by side. The tracker file is plain TOML and can also be
@@ -14,13 +13,22 @@ edited by hand. You set tags by hand, so the world is your oyster.
 
 ## Requirements
 
-Python 3.11+ (uses `tomllib`). No other dependencies.
+Python 3.11+ and the `tomlkit` package (a popular, battle-tested TOML
+library):
+
+```sh
+pip install tomlkit
+```
 
 ## Setup
 
 Copy `skbugs` and `schema.toml` into your repo, or write your own schema
 (see below). Run `skbugs` from the repo root. The schema tells the tool where
 the tracker file lives and which statuses, tags, and extra fields are valid.
+
+The tracker file is edited surgically: skbugs only rewrites the parts it
+changes, so hand edits, comments, and formatting elsewhere in the file are
+preserved.
 
 ## Usage
 
