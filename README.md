@@ -1,0 +1,71 @@
+# skbugs
+
+My (surena karimpour ghannadi) preferred alternative to complex bug tracker software.
+
+A tiny, schema-driven item tracker for people who keep a TOML file in their
+repo to record bugs (and features, and chores). `skbugs` is the front end of
+that file: it adds tracking numbers, keeps an event chain per item, and marks
+items finished. Suckless by design: one script, stdlib only, nothing to
+install.
+
+Items are called items (duh), not bugs, so one tracker can hold bugs, features,
+and minor nits side by side. The tracker file is plain TOML and can also be
+edited by hand. You set tags by hand, so the world is your oyster.
+
+## Requirements
+
+Python 3.11+ (uses `tomllib`). No other dependencies.
+
+## Setup
+
+Copy `skbugs` and `schema.toml` into your repo, or write your own schema
+(see below). Run `skbugs` from the repo root. The schema tells the tool where
+the tracker file lives and which statuses, tags, and extra fields are valid.
+
+## Usage
+
+```
+./skbugs schema.toml new "Fix crash" -d "happens on start" -t bug,minor
+./skbugs schema.toml list
+./skbugs schema.toml list -s open
+./skbugs schema.toml list -t feature
+./skbugs schema.toml show 1
+./skbugs schema.toml update 1 "root cause found" -s inprogress -f severity=high
+./skbugs schema.toml done 1 "fixed in 0.4.1"
+./skbugs schema.toml reopen 1 "came back"
+./skbugs schema.toml rm 2
+```
+
+Every item gets the next sequential tracking number. Events recorded by
+`update`, `done`, and `reopen` include a timestamp and the author from the
+`USER` environment variable (`SKBUGS_USER` overrides it).
+
+## Schema
+
+The schema is a TOML file passed as the first argument. Everything the tool
+needs to know about the tracker is expressed in it:
+
+```toml
+file = "items.toml"              # tracker data file (project-local)
+name = "item"                    # optional label used in output
+
+[status]
+initial = "open"                 # status of new items
+done    = "done"                 # status set by `done`
+reopen  = "open"                 # status set by `reopen`
+extra   = ["inprogress", "wontfix"]   # statuses allowed via `update -s`
+
+[tags]
+allowed = ["bug", "feature", "minor"]  # optional; omit for any tag
+
+[fields]
+owner    = "who is responsible"  # extra per-item string fields
+severity = "how bad is it"
+```
+
+- `file` is required; the others are optional.
+- `[tags] allowed` restricts which tags may be used; omit it (or leave it
+  empty) to allow any tag.
+- `[fields]` adds extra optional string fields, set with `-f name=value` on
+  `new` and `update`. Field names must not clash with the built-in keys
+  `id`, `title`, `status`, `created`, `description`, `tags`, `events`.

@@ -1,0 +1,19 @@
+# skbugs schema: describes the tracker file and the rules for items.
+# Every repo that uses skbugs supplies one of these to the tool.
+
+file = "items.toml"        # tracker data file, lives in the repo
+
+# name = "item"            # label used in output (default: "item")
+
+[status]
+initial = "open"           # status of a new item
+done    = "done"           # status set by the `done` command
+reopen  = "open"           # status set by the `reopen` command
+extra   = ["inprogress", "wontfix"]   # other statuses allowed via `update -s`
+
+[tags]
+# allowed = ["bug", "feature", "minor"]   # uncomment to restrict tags
+
+[fields]
+# owner    = "who is responsible"
+# severity = "how bad is it"
