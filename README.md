@@ -1,6 +1,6 @@
 # skbugs
 
-My (surena karimpour ghannadi) preferred alternative to complex bug tracker software.
+My preferred alternative to complex bug tracker software.
 
 A tiny, schema-driven item tracker for people who keep a TOML file in their
 repo to record bugs (and features, and chores). `skbugs` is the front end of
