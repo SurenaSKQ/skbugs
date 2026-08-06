@@ -7,14 +7,34 @@ repo to record bugs (and features, and chores). `skbugs` is the front end of
 that file: it adds tracking numbers, keeps an event chain per item, and marks
 items finished. One script; the only dependency is the `tomlkit` TOML library.
 
-Items are called items (duh), not bugs, so one tracker can hold bugs, features,
-and minor nits side by side. The tracker file is plain TOML and can also be
-edited by hand. You set tags by hand, so the world is your oyster.
+One tracker can hold bugs, features, and minor nits side by side.
+The tracker file is plain TOML and can also be edited by hand.
+
+The typical workflow that I use it for is having multiple different skbugs toml
+files in a project, like one for bugs, one for features, etc.... so that each
+category of items can be managed in separate files.
+
+Although you don't actually need to do that if you use tags.
+
+You can really do any workflow you like with this pretty simple setup.
+
+NOTE:
+
+You should supply a SKBUGS_USER envvar to the script, some actions record
+who is responsible, and it takes it from the USER envvar by default;
+which SKBUGS_USER overrides. (see Usage below)
+
+## Using with AI
+
+If you use AI slop for development, there is a file called SKBUGS-AI.md that
+provides a rule list for your AI agent of choice.
+There is also skills/skbugs which provides a "skill" if your AI agent supports it.
+
+AI auxilliary files courtesy of DeepSeek v4 Flash.
 
 ## Requirements
 
-Python 3.11+ and the `tomlkit` package (a popular, battle-tested TOML
-library):
+Python 3.11+ and the `tomlkit` package:
 
 ```sh
 pip install tomlkit
