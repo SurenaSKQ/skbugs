@@ -42,8 +42,10 @@ The tracker file is plain TOML and can also be edited by hand.
 Requires Python 3.11+ and the tomlkit package (pip install tomlkit).
 """
 
+import contextlib
 import os
 import sys
+import tempfile
 import tomlkit
 from datetime import datetime, timezone
 from tomlkit.items import AoT, Whitespace
@@ -70,7 +72,7 @@ def load_doc(path):
     if not os.path.exists(path):
         return None
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return tomlkit.load(f)
     except tomlkit.exceptions.ParseError as e:
         die(f"{path}: bad TOML ({e})")
@@ -85,8 +87,34 @@ def fresh_doc():
 
 
 def save_doc(path, doc):
-    with open(path, "w") as f:
-        f.write(tomlkit.dumps(doc))
+    """Write the tracker atomically, in UTF-8, with LF endings.
+
+    Three properties, each of which was missing and cost real data:
+
+    - **Serialise before opening the target.** `open(path, "w")` truncates, so
+      an error raised while writing leaves a 0-byte tracker. On Windows the
+      locale codec is cp1252, so a single Persian or CJK character in an event
+      raised UnicodeEncodeError *after* the file was already emptied: a 500 KB
+      tracker destroyed by one message. Dumping to a string first means a
+      failure cannot touch the file at all.
+    - **Write to a sibling temp file and `os.replace`.** A crash, a full disk or
+      a second process reading mid-write leaves the previous tracker intact
+      rather than a half-written one.
+    - **`encoding="utf-8"`, `newline="\\n"`.** The locale codec made non-ASCII
+      text unrecordable, and text mode on Windows translated every LF to CRLF,
+      which is not what the LF-only repos this tool runs in expect.
+    """
+    text = tomlkit.dumps(doc)
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".skbugs-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
 
 
 def seal(t):
@@ -193,7 +221,7 @@ def load_schema(path):
     if not os.path.exists(path):
         die(f"schema not found: {path}")
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             s = tomlkit.load(f).unwrap()
     except tomlkit.exceptions.ParseError as e:
         die(f"{path}: bad TOML ({e})")
