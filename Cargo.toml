@@ -1,0 +1,10 @@
+[package]
+name = "skbugs"
+version = "0.2.0"
+edition = "2024"
+description = "A tiny schema-driven item tracker backed by TOML"
+license = "0BSD"
+
+[dependencies]
+tempfile = "3.27"
+toml_edit = "0.25.21"

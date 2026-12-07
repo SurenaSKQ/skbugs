@@ -5,7 +5,8 @@ My preferred alternative to complex bug tracker software.
 A tiny, schema-driven item tracker for people who keep a TOML file in their
 repo to record bugs (and features, and chores). `skbugs` is the front end of
 that file: it adds tracking numbers, keeps an event chain per item, and marks
-items finished. One script; the only dependency is the `tomlkit` TOML library.
+items finished. It is written in Rust and runs on Windows, Linux, FreeBSD, and
+OpenBSD wherever a Rust toolchain is available.
 
 One tracker can hold bugs, features, and minor nits side by side.
 The tracker file is plain TOML and can also be edited by hand.
@@ -20,7 +21,7 @@ You can really do any workflow you like with this pretty simple setup.
 
 NOTE:
 
-You should supply a SKBUGS_USER envvar to the script, some actions record
+You should supply a SKBUGS_USER envvar to the CLI; some actions record
 who is responsible, and it takes it from the USER envvar by default;
 which SKBUGS_USER overrides. (see Usage below)
 
@@ -32,19 +33,23 @@ There is also skills/skbugs which provides a "skill" if your AI agent supports i
 
 AI auxilliary files courtesy of DeepSeek v4 Flash.
 
-## Requirements
+## Requirements and installation
 
-Python 3.11+ and the `tomlkit` package:
+Install Rust 1.85 or newer, then install the CLI from this directory:
 
 ```sh
-pip install tomlkit
+cargo install --path .
 ```
+
+Cargo also builds a platform-native executable with `cargo build --release`.
+On Windows it is named `skbugs.exe`; on Unix-like systems it is `skbugs`.
 
 ## Setup
 
-Copy `skbugs` and `schema.toml` into your repo, or write your own schema
-(see below). Run `skbugs` from the repo root. The schema tells the tool where
-the tracker file lives and which statuses, tags, and extra fields are valid.
+Copy the built `skbugs` executable and `schema.toml` into your repo, or write
+your own schema (see below). Run `skbugs` from the repo root. The schema tells
+the tool where the tracker file lives and which statuses, tags, and extra
+fields are valid.
 
 The tracker file is edited surgically: skbugs only rewrites the parts it
 changes, so hand edits, comments, and formatting elsewhere in the file are
